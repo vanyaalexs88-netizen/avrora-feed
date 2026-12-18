@@ -12,7 +12,8 @@ async function image(p,url){
  const key=hash(await sharp(bytes).resize(360).png().toBuffer())
  const file=local('promo-'+key+'.webp')
  if(!fs.existsSync(file))await sharp(bytes).resize({width:980,withoutEnlargement:true}).webp({quality:90}).toFile(file)
- return {key,known:originals.indexOf(key)}
+ const apiPosters={'842479ecb3afefd418a9':3,'90fe1444bf8835331be7':4,'af39eb04fbf5553696a0':5}
+ return {key,known:apiPosters[key]??originals.indexOf(key)}
 }
 async function load(browser,slug){
  const p=await browser.newPage({locale:'ru-RU',timezoneId:'Asia/Yekaterinburg',viewport:{width:1280,height:960}})
