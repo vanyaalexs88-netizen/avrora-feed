@@ -40,13 +40,14 @@ async function topic(browser){
  }
  const p=await load(browser,'topic-60995916_35982650')
  await p.waitForFunction(()=>/АКЦИИ/i.test(document.title)&&document.body.innerText.includes('Действия'),null,{timeout:75000}).catch(()=>{throw Error('ВК не показал тему акций')})
- await p.waitForTimeout(2100)
+ await p.waitForFunction(()=>Array.from(document.images).some(e=>e.complete&&e.naturalWidth&&e.width>=100&&/\.(userapi\.com|vkuserphoto\.ru)\//i.test(e.src)),null,{timeout:25000}).catch(()=>{})
+ await p.waitForTimeout(2500)
  const {urls,rules}=await p.evaluate(()=>{
  const txt=document.body.innerText
  return {urls:[...new Set(Array.from(document.images).filter(e=>e.width>=100&&/\.(userapi\.com|vkuserphoto\.ru)\//i.test(e.src)).map(e=>e.src))],
  rules:txt.split('Действия').slice(1).map(s=>s.split(/\n\d{1,2} [а-я]{3}/i)[0].trim()).filter(Boolean).join('\n')}
  })
- if(!urls.length&&!rules)throw Error('Нет содержимого темы')
+ if(!urls.length)throw Error('ВК не показал изображения акций')
  const posters=await Promise.all(urls.slice(0,18).map(src=>image(p,src)))
  return {posters,rules:rules.slice(0,2400)}
 }
