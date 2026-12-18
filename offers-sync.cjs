@@ -16,13 +16,12 @@ async function image(p,url){
 }
 async function load(browser,slug){
  const p=await browser.newPage({locale:'ru-RU',timezoneId:'Asia/Yekaterinburg',viewport:{width:1280,height:960}})
- await p.goto('https://vk.ru/'+slug,{waitUntil:'domcontentloaded',timeout:24000})
+ await p.goto('https://vk.com/'+slug,{waitUntil:'domcontentloaded',timeout:45000})
  return p
 }
 async function topic(browser){
  const p=await load(browser,'topic-60995916_35982650')
- await p.waitForTimeout(3300)
- if(!/АКЦИИ/i.test(await p.title()))throw Error('Тема не открылась')
+ await p.waitForFunction(()=>/АКЦИИ/i.test(document.title)&&document.body.innerText.includes('Действия'),null,{timeout:75000}).catch(()=>{throw Error('ВК не показал тему акций')})
  await p.waitForTimeout(2100)
  const {urls,rules}=await p.evaluate(()=>{
  const txt=document.body.innerText
@@ -36,7 +35,7 @@ async function topic(browser){
 async function wall(browser){
  const p=await load(browser,'krk_avrora')
  const selector='.post_info a[href^="/wall-60995916_"]'
- await p.waitForSelector(selector,{timeout:14000})
+ await p.waitForSelector(selector,{timeout:75000}).catch(()=>{throw Error('ВК не показал записи группы')})
  await p.waitForTimeout(1700)
  const posts=await p.locator(selector).evaluateAll(links=>links.map(a=>{
  const post=a.closest('.post_info'),txt=post.querySelector('.wall_post_text,.vkitShowMoreText__text,.showmoretext-in')?.innerText||post.innerText.split('\nПоказать ещё')[0].split('\nОценили')[0]
