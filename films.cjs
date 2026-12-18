@@ -4,13 +4,42 @@ module.exports=async function films(browser,dir){
  try{
  await page.goto('https://kinowidget.kinoplan.ru/afisha/1830',{waitUntil:'domcontentloaded',timeout:30000})
  await page.waitForSelector('.release__poster-img[style]',{timeout:15000})
- const items=await page.locator('a.release').evaluateAll(nodes=>nodes.map(a=>({
+ const dates=await page.locator('.calendar__date[data-date]').evaluateAll(nodes=>[...new Set(nodes.map(n=>n.dataset.date))].slice(0,6))
+ const movies=new Map(),seen=new Set()
+ for(const date of dates){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(date))continue
+ const day=page.locator('.calendar__date[data-date="'+date+'"]').first()
+ if(await day.getAttribute('data-active')!=='true'){
+ const before=await page.locator('.seance-item').evaluateAll(ns=>ns.map(n=>n.pathname).join())
+ try{
+ await day.click({timeout:3000})
+ await page.waitForFunction(({date,before})=>document.querySelector('.calendar__date--active')?.dataset.date===date&&[...document.querySelectorAll('.seance-item')].map(n=>n.pathname).join()!==before&&document.querySelector('.seance-item'),{date,before},{timeout:6500})
+ }catch{continue}
+ }
+ const rows=await page.locator('a.release').evaluateAll((nodes,date)=>nodes.map(a=>({
   id:a.pathname.match(/^\/release\/1830\/(\d+)$/)?.[1],
   title:a.querySelector('.release-description__title')?.textContent.trim(),
   age:a.querySelector('.release-description__age')?.textContent.trim(),
   img:a.querySelector('.release__poster-img')?.style.backgroundImage.slice(5,-2),
-  card:!!a.querySelector('img[src*="pushkin"]')
- })).filter(x=>x.id&&x.title&&x.img))
+  genre:a.querySelector('.release-description__genre')?.textContent.trim(),
+  card:!!a.querySelector('img[src*="pushkin"]'),
+  sessions:[...a.querySelectorAll('a.seance-item')].map(s=>({
+   date,time:s.querySelector('.seance-item__time')?.textContent.trim(),
+   hall:s.querySelector('.seance-item__hall')?.textContent.trim(),
+   info:[...s.querySelectorAll('.seance-item__description span')].map(n=>n.textContent.trim()).join(' · '),
+   path:s.pathname
+  })).filter(s=>/^\d\d:\d\d$/.test(s.time)&&/^\/seats\/1830\/\d+\/[a-z\d]+$/i.test(s.path))
+ })).filter(x=>x.id&&x.title&&x.img),date)
+ for(const row of rows){
+ if(!movies.has(row.id))movies.set(row.id,{...row,sessions:[]})
+ for(const s of row.sessions){
+ if(seen.has(s.path)||!s.path.startsWith('/seats/1830/'+row.id+'/'))continue
+ seen.add(s.path);movies.get(row.id).sessions.push(s)
+ }
+ }
+ }
+ const items=[...movies.values()].filter(m=>m.sessions.length)
+ console.log('Сеансов:',seen.size)
  if(!items.length)throw Error('Нет фильмов')
  const data=JSON.stringify({checked:Date.now(),items}).replaceAll('<','\\u003c')
  fs.writeFileSync(path.join(dir,'films-feed.js'),'window.movies('+data+')')
