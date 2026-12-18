@@ -61,7 +61,7 @@ async function sync(){
  const [t,w,f]=await Promise.allSettled([topic(browser),wall(browser),movies(browser,__dirname)])
  if(f.status==='rejected')console.error('Кино:',f.reason.message)
  const dest=local('offers-feed.js')
- const old=fs.existsSync(dest)?JSON.parse(fs.readFileSync(dest,'utf8').slice('window.offerData('.length,-1)):{}
+ const old=fs.existsSync(dest)?JSON.parse(fs.readFileSync(dest,'utf8').trim().slice('window.offerData('.length,-1)):{}
  const data={...old}
  if(t.status==='fulfilled')Object.assign(data,t.value,{topicAt:Date.now()})
  else console.error(t.reason.message)
