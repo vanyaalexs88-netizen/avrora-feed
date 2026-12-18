@@ -19,7 +19,25 @@ async function load(browser,slug){
  await p.goto('https://vk.com/'+slug,{waitUntil:'domcontentloaded',timeout:45000})
  return p
 }
+async function vk(method,args){
+ const body=new URLSearchParams({...args,count:100,v:'5.199',access_token:process.env.VK_SERVICE_TOKEN})
+ const res=await fetch('https://api.vk.com/method/'+method,{method:'POST',body,signal:AbortSignal.timeout(20000)})
+ const data=await res.json()
+ if(!Array.isArray(data.response?.items))throw Error('VK API '+method+' '+(data.error?.error_code||res.status))
+ return data.response.items
+}
+function pictures(row){
+ return (row.attachments||[]).map(a=>a.photo?.sizes?.slice().sort((a,b)=>b.width-a.width)[0]?.url).filter(Boolean)
+}
 async function topic(browser){
+ if(process.env.VK_SERVICE_TOKEN){
+ const rows=await vk('board.getComments',{group_id:60995916,topic_id:35982650,sort:'desc'})
+ const urls=[...new Set(rows.flatMap(pictures))]
+ const rules=rows.map(r=>r.text).filter(Boolean).join('\n')
+ if(!urls.length&&!rules)throw Error('Пустое обсуждение ВК')
+ const p=await browser.newPage()
+ return {posters:await Promise.all(urls.slice(0,18).map(src=>image(p,src))),rules:rules.slice(0,6000)}
+ }
  const p=await load(browser,'topic-60995916_35982650')
  await p.waitForFunction(()=>/АКЦИИ/i.test(document.title)&&document.body.innerText.includes('Действия'),null,{timeout:75000}).catch(()=>{throw Error('ВК не показал тему акций')})
  await p.waitForTimeout(2100)
@@ -33,14 +51,22 @@ async function topic(browser){
  return {posters,rules:rules.slice(0,2400)}
 }
 async function wall(browser){
- const p=await load(browser,'krk_avrora')
+ let p,posts
+ if(process.env.VK_SERVICE_TOKEN){
+ p=await browser.newPage()
+ const rows=await vk('wall.get',{domain:'krk_avrora',filter:'owner'})
+ posts=rows.map(r=>({id:String(r.id),text:r.text||'',images:pictures(r)}))
+ }else{
+ p=await load(browser,'krk_avrora')
  const selector='.post_info a[href^="/wall-60995916_"]'
  await p.waitForSelector(selector,{timeout:75000}).catch(()=>{throw Error('ВК не показал записи группы')})
  await p.waitForTimeout(1700)
- const posts=await p.locator(selector).evaluateAll(links=>links.map(a=>{
+ posts=await p.locator(selector).evaluateAll(links=>links.map(a=>{
  const post=a.closest('.post_info'),txt=post.querySelector('.wall_post_text,.vkitShowMoreText__text,.showmoretext-in')?.innerText||post.innerText.split('\nПоказать ещё')[0].split('\nОценили')[0]
  return {id:a.getAttribute('href').split('_')[1].split('?')[0],text:txt.trim(),images:Array.from(post.querySelectorAll('img')).filter(e=>(e.width>125||e.matches('.media-grid-image'))&&/\.(userapi\.com|vkuserphoto\.ru)\//i.test(e.src)).map(e=>e.src)}
  }))
+ }
+ if(!posts.length)throw Error('Нет записей ВК')
  const items=[]
  const seen=new Set()
  for(const post of posts){
@@ -72,7 +98,15 @@ async function sync(){
  }
  else console.error(w.reason.message)
  if(!data.topicAt)throw Error('Не удалось получить тему акций')
- if(process.env.GITHUB_ACTIONS==='true'&&[t,w,f].some(r=>r.status==='rejected'))process.exitCode=1
+ if(process.env.GITHUB_ACTIONS==='true'){
+ if([t,w].some(r=>r.status==='rejected')){
+ const msg='ВК недоступен. Проверьте VK_SERVICE_TOKEN. Сохранены последние доступные условия.'
+ console.warn('::warning::'+msg)
+ if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,msg+'\n')
+ if(process.env.VK_SERVICE_TOKEN)process.exitCode=1
+ }
+ if(f.status==='rejected')process.exitCode=1
+ }
  fs.writeFileSync(dest,'window.offerData('+JSON.stringify(data).replaceAll('<','\\u003c')+')')
  if(process.env.GITHUB_ACTIONS==='true')fs.writeFileSync(local('offers.json'),JSON.stringify(data))
  console.log(new Date().toLocaleString(),data.posters.map(x=>x.known),data.items?.length,data.rules.slice(0,350))
