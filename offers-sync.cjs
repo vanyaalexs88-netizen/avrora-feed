@@ -1,6 +1,7 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
 const sharp=require('sharp'),{chromium}=require('playwright')
 const parsePost=require('./vk-sync.cjs')
+const {collectTelegram,mergeSources}=require('./telegram-sync.cjs')
 const local=name=>path.join(__dirname,name)
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex').slice(0,20)
 const originals=["363387af4bfaaf2650e8","27a75cbbcc68ce9323c5","9852ba503a1502f056eb","a8df6c86a81b717bde74","10de979af63d88eb0067","75ae97972636e3f3bf14"]
@@ -86,19 +87,21 @@ async function sync(){
  const browser=await chromium.launch({channel:'chrome'})
  try{
  const movies=require(fs.existsSync(local('films.cjs'))?'./films.cjs':'./cloud/films.cjs')
- const [t,w,f]=await Promise.allSettled([topic(browser),wall(browser),movies(browser,__dirname)])
+ const [t,w,f,tg]=await Promise.allSettled([topic(browser),wall(browser),movies(browser,__dirname),collectTelegram(browser,__dirname)])
  if(f.status==='rejected')console.error('Кино:',f.reason.message)
  const dest=local('offers-feed.js')
  const old=fs.existsSync(dest)?JSON.parse(fs.readFileSync(dest,'utf8').trim().slice('window.offerData('.length,-1)):{}
  const data={...old}
  if(t.status==='fulfilled')Object.assign(data,t.value,{topicAt:Date.now()})
  else console.error(t.reason.message)
- if(w.status==='fulfilled'){
- const {items,seen}=w.value
- data.items=items.concat((old.items||[]).filter(i=>!seen.has(i.id)&&i.until>Date.now()))
- data.wallAt=Date.now()
+ if(w.status==='rejected')console.error(w.reason.message)
+ if(tg.status==='fulfilled')console.log('Telegram: '+tg.value.count+' posts checked, '+tg.value.items.length+' dated offers/events.')
+ else {
+  const warning='Telegram public preview unavailable; retained last verified source snapshot.'
+  console.warn('::warning::'+warning)
+  if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,warning+'\n')
  }
- else console.error(w.reason.message)
+ Object.assign(data,mergeSources(old,w.status==='fulfilled'?w.value:null,tg.status==='fulfilled'?tg.value:null,Date.now()))
  if(!data.topicAt)throw Error('Не удалось получить тему акций')
  if(process.env.GITHUB_ACTIONS==='true'){
  if([t,w].some(r=>r.status==='rejected')){

@@ -19,7 +19,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: npm install --no-save --no-audit --no-fund playwright@1.56.1 sharp@0.34.5
+      - run: npm install --no-save --no-audit --no-fund playwright@1.56.1 sharp@0.34.5 linkedom@0.18.12
+      - name: Test dated offers and independent sources
+        run: node --test telegram-sync.test.cjs
       - id: sync
         env:
           VK_SERVICE_TOKEN: ${{ secrets.VK_SERVICE_TOKEN }}
