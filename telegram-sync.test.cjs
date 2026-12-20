@@ -93,11 +93,11 @@ test('Unavailable preview never reports an empty successful feed',async()=>{
 test('Recent source previews are labelled as announcements, never expired discounts',()=>{
  const a=parseAnnouncement(post('В нашем кинотеатре новая премьера. Следите за афишей.'),now)
  assert.ok(a);assert.equal(a.kind,'announcement');assert.match(a.text,/не подтверждение действующей акции/)
- assert.equal(a.until,published+3*day)
+ assert.equal(a.until,published+7*day)
  assert.equal(parseAnnouncement(post('Скидка до 19 декабря'),now),undefined)
  assert.equal(parseAnnouncement(post('Концерт 19 декабря'),now),undefined)
  assert.equal(parseAnnouncement(post('Акция только сегодня'),now),undefined)
- assert.equal(parseAnnouncement(post('Кинотеатр. Новая премьера',{published:now-3*day}),now),undefined)
+ assert.equal(parseAnnouncement(post('Кинотеатр. Новая премьера',{published:now-7*day}),now),undefined)
  assert.equal(parseAnnouncement(post('Событие отменено. Уважаемые гости кинотеатра.'),now),undefined)
  assert.equal(parseAnnouncement(post('Привет'),now),undefined)
  assert.ok(parseAnnouncement(post('',{images:['https://cdn4.telesco.pe/file/abc.jpg']}),now))

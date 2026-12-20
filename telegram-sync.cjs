@@ -3,7 +3,7 @@
 // private messages, or requests to arbitrary URLs.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
 const CHANNEL='avrora_birsk', URL='https://t.me/s/'+CHANNEL
-const DAY=86400000, OFFSET=5*3600000, FRESH=2*3600000, NEWS_AGE=3*DAY, MAX_NEWS=3
+const DAY=86400000, OFFSET=5*3600000, FRESH=2*3600000, NEWS_AGE=7*DAY, MAX_NEWS=3
 const months='января февраля марта апреля мая июня июля августа сентября октября ноября декабря'.split(' ')
 const dateToken='(?:[0-3]?\\d[./][01]?\\d(?:[./]20\\d{2})?|[0-3]?\\d\\s+(?:'+months.join('|')+')(?:\\s+20\\d{2})?)'
 const promo=/(?:^|[^\p{L}])(?:акци[яию]|скидк[аиуе]|спецпредложени[ея]|промокод|подарок|бесплатно)(?!\p{L})/iu
@@ -167,7 +167,11 @@ async function collectTelegram(browser,dir,now=Date.now()){
    const pics=await Promise.allSettled(jobs.map(u=>saveImage(page,u,dir)))
    item.pics=[...new Set(pics.filter(p=>p.status==='fulfilled').map(p=>p.value))]
   }))
-  return {items:items.filter(i=>i.kind!=='announcement'||i.originalText||i.pics.length),seen,oldest,count:rows.length}
+  const valid=rows.filter(r=>Number.isFinite(r.published)&&r.published<=now+5*60000)
+  const metrics={checkedPosts:rows.length,latestPostAt:valid.length?Math.max(...valid.map(r=>r.published)):null,
+   recentPosts:valid.filter(r=>r.published+NEWS_AGE>now).length,textPosts:valid.filter(r=>r.text.trim()).length,
+   photoPosts:valid.filter(r=>r.images.some(imageUrl)).length}
+  return {items:items.filter(i=>i.kind!=='announcement'||i.originalText||i.pics.length),seen,oldest,count:rows.length,metrics}
  }finally{await page.close()}
 }
 const live=(x,now)=>Number.isFinite(x?.until)&&x.until>now&&Number.isFinite(x.from)
