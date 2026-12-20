@@ -1,6 +1,6 @@
 'use strict'
 const test=require('node:test'),assert=require('node:assert/strict')
-const {parseTelegramPost,extractRows,imageUrl,mergeSources,collectTelegram}=require('./telegram-sync.cjs')
+const {parseTelegramPost,parseAnnouncement,extractRows,imageUrl,mergeSources,collectTelegram}=require('./telegram-sync.cjs')
 const now=Date.parse('2026-12-20T19:30:00Z'), published=Date.parse('2026-12-20T10:00:00Z')
 const day=86400000
 const post=(text,extra={})=>({id:'127',text,published,...extra})
@@ -88,4 +88,20 @@ test('Unavailable preview never reports an empty successful feed',async()=>{
  const fake={newPage:async()=>({goto:async()=>({ok:()=>false}),url:()=>'',close:async()=>{closed=true}})}
  await assert.rejects(collectTelegram(fake,'.',now),/public preview unavailable/)
  assert.ok(closed)
+})
+
+test('Recent source previews are labelled as announcements, never expired discounts',()=>{
+ const a=parseAnnouncement(post('В нашем кинотеатре новая премьера. Следите за афишей.'),now)
+ assert.ok(a);assert.equal(a.kind,'announcement');assert.match(a.text,/не подтверждение действующей акции/)
+ assert.equal(a.until,published+3*day)
+ assert.equal(parseAnnouncement(post('Скидка до 19 декабря'),now),undefined)
+ assert.equal(parseAnnouncement(post('Концерт 19 декабря'),now),undefined)
+ assert.equal(parseAnnouncement(post('Акция только сегодня'),now),undefined)
+ assert.equal(parseAnnouncement(post('Кинотеатр. Новая премьера',{published:now-3*day}),now),undefined)
+ assert.equal(parseAnnouncement(post('Событие отменено. Уважаемые гости кинотеатра.'),now),undefined)
+ assert.equal(parseAnnouncement(post('Привет'),now),undefined)
+ assert.ok(parseAnnouncement(post('',{images:['https://cdn4.telesco.pe/file/abc.jpg']}),now))
+ const news=Array.from({length:6},(_,i)=>parseAnnouncement(post('Кинотеатр. Новая премьера номер '+(i+1),{id:String(i+1),published:published+i*1000}),now))
+ const r=mergeSources({},null,{items:news,seen:new Set(news.map(x=>x.id)),oldest:1},now)
+ assert.deepEqual(r.items.map(x=>x.id),['tg:6','tg:5','tg:4'])
 })

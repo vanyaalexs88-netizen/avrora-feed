@@ -95,7 +95,7 @@ async function sync(){
  if(t.status==='fulfilled')Object.assign(data,t.value,{topicAt:Date.now()})
  else console.error(t.reason.message)
  if(w.status==='rejected')console.error(w.reason.message)
- if(tg.status==='fulfilled')console.log('Telegram: '+tg.value.count+' posts checked, '+tg.value.items.length+' dated offers/events.')
+ if(tg.status==='fulfilled')console.log('Telegram: '+tg.value.count+' posts checked, '+tg.value.items.filter(i=>i.kind!=='announcement').length+' dated offers/events, '+tg.value.items.filter(i=>i.kind==='announcement').length+' recent announcements.')
  else {
   const warning='Telegram public preview unavailable; retained last verified source snapshot.'
   console.warn('::warning::'+warning)

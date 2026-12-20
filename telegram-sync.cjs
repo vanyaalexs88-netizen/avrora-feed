@@ -3,7 +3,7 @@
 // private messages, or requests to arbitrary URLs.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
 const CHANNEL='avrora_birsk', URL='https://t.me/s/'+CHANNEL
-const DAY=86400000, OFFSET=5*3600000, FRESH=2*3600000
+const DAY=86400000, OFFSET=5*3600000, FRESH=2*3600000, NEWS_AGE=3*DAY, MAX_NEWS=3
 const months='января февраля марта апреля мая июня июля августа сентября октября ноября декабря'.split(' ')
 const dateToken='(?:[0-3]?\\d[./][01]?\\d(?:[./]20\\d{2})?|[0-3]?\\d\\s+(?:'+months.join('|')+')(?:\\s+20\\d{2})?)'
 const promo=/(?:^|[^\p{L}])(?:акци[яию]|скидк[аиуе]|спецпредложени[ея]|промокод|подарок|бесплатно)(?!\p{L})/iu
@@ -84,7 +84,27 @@ function parseTelegramPost(post,now=Date.now()){
  const sourceUrl='https://t.me/'+CHANNEL+'/'+id
  const first=text.split(/\n/)[0].trim().slice(0,72)
  const label=(isEvent?'Telegram · Событие: ':'Telegram · ')+first
- return {id:'tg:'+id,source:'telegram',sourceUrl,published,...window,label,text:label+'\n'+text.slice(first.length).trim()+'\nИсточник: '+sourceUrl,originalText:text,pics:[]}
+ return {id:'tg:'+id,source:'telegram',kind:isEvent?'event':'offer',sourceUrl,published,...window,label,text:label+'\n'+text.slice(first.length).trim()+'\nИсточник: '+sourceUrl,originalText:text,pics:[]}
+}
+// Recent channel announcements are a separate display type. A publication
+// date never becomes an offer validity period. Keep a short preview only,
+// and clearly label the original source and unverified terms.
+function parseAnnouncement(post,now=Date.now()){
+ const {id}=post||{},published=Number(post?.published),text=String(post?.text||'').trim().normalize('NFKC').slice(0,6000)
+ if(!/^\d{1,15}$/.test(String(id))||!Number.isFinite(published)||published>now||published+NEWS_AGE<=now||cancelled.test(text))return
+ const dated=uniqueDates(text.toLowerCase(),published)
+ if(dated.some(d=>!Number.isFinite(d))||dated.length&&(promo.test(text)||event.test(text)||dated.every(d=>d<localDay(now))))return
+ if(/(?:только|лишь)\s+(?:сегодня|завтра)/iu.test(text))return
+ const hasImage=(post.images||[]).some(imageUrl)
+ // No random chatter: a short captionless poster, or public venue-related text.
+ if(!hasImage&&!/(?:кино|фильм|премьер|боул|ресторан|кафе|банкет|праздник|детск|игров|сеанс|афиш|мероприят|концерт|новогод|ёлк|елк|приглашаем|расписани|акци|скидк|подар|выходн|закрыт)/iu.test(text))return
+ if(!text&&!hasImage)return
+ const stamp=new Date(published+OFFSET).toISOString().slice(0,10)
+ const label='Telegram · публикация '+stamp.slice(8)+'.'+stamp.slice(5,7)
+ const sourceUrl='https://t.me/'+CHANNEL+'/'+id
+ const snippet=text.length>180?text.slice(0,180).replace(/\s+\S*$/u,'')+'…':text
+ return {id:'tg:'+id,source:'telegram',kind:'announcement',sourceUrl,published,from:published,until:published+NEWS_AGE,label,
+  text:label+'\n'+(snippet?snippet+'\n':'')+'Это новость из канала, не подтверждение действующей акции. Подробности и актуальность: '+sourceUrl,originalText:snippet,fingerprint:text?textFingerprint({originalText:text}):null,pics:[]}
 }
 // Runs inside the public HTML preview. Ignore links, sponsored blocks, forwarded
 // posts and any container that isn't an actual announcement by this channel.
@@ -131,12 +151,14 @@ async function collectTelegram(browser,dir,now=Date.now()){
   const rows=await page.evaluate(extractRows,CHANNEL)
   if(!rows.length||!rows.some(r=>Number.isFinite(r.published)))throw Error('Telegram preview has no readable channel posts')
   const seen=new Set(rows.map(r=>'tg:'+r.id)), oldest=Math.min(...rows.map(r=>Number(r.id)))
-  const items=[]
+  const items=[],news=[]
   for(const post of rows){
    const item=parseTelegramPost(post,now)
-   if(!item||items.some(x=>x.id===item.id))continue
-   items.push(item)
+   if(item){if(!items.some(x=>x.id===item.id))items.push(item);continue}
+   const announcement=parseAnnouncement(post,now)
+   if(announcement&&!news.some(x=>x.id===announcement.id))news.push(announcement)
   }
+  items.push(...news.sort((a,b)=>b.published-a.published).slice(0,MAX_NEWS))
   // Limit requests for images regardless of the volume of posts. Text cards
   // remain usable even if an image or the image CDN fails.
   const byId=new Map(rows.map(r=>['tg:'+r.id,r]))
@@ -145,13 +167,16 @@ async function collectTelegram(browser,dir,now=Date.now()){
    const pics=await Promise.allSettled(jobs.map(u=>saveImage(page,u,dir)))
    item.pics=[...new Set(pics.filter(p=>p.status==='fulfilled').map(p=>p.value))]
   }))
-  return {items,seen,oldest,count:rows.length}
+  return {items:items.filter(i=>i.kind!=='announcement'||i.originalText||i.pics.length),seen,oldest,count:rows.length}
  }finally{await page.close()}
 }
 const live=(x,now)=>Number.isFinite(x?.until)&&x.until>now&&Number.isFinite(x.from)
 const words=x=>String(x?.originalText||x?.text||'').toLowerCase().normalize('NFKC').replace(/ё/g,'е').replace(/https?:\/\/\S+/g,' ').replace(/[^\p{L}\p{N}]+/gu,' ').trim().split(/\s+/).filter(Boolean)
+function textFingerprint(item){const w=words(item);return w.length?crypto.createHash('sha256').update(w.join(' ')).digest('hex'):null}
 function duplicate(a,b){
  if(!(a.from<b.until&&b.from<a.until))return false
+ const af=a.fingerprint||textFingerprint(a),bf=b.fingerprint||textFingerprint(b)
+ if(af&&af===bf)return true
  const aw=words(a),bw=words(b)
  if(aw.length&&aw.join(' ')===bw.join(' '))return true
  if(Math.min(aw.length,bw.length)<8)return false
@@ -165,9 +190,10 @@ function mergeSources(old,vk,tg,now=Date.now()){
  const oldTg=old.telegramItems||(old.items||[]).filter(x=>x.source==='telegram'||String(x.id).startsWith('tg:'))
  const vkAt=vk?now:(old.vkWallAt??old.wallAt??0),telegramAt=tg?now:(old.telegramAt??0)
  const vkItems=(vk?vk.items.concat(oldVk.filter(i=>!vk.seen.has(i.id))):oldVk).filter(i=>live(i,now))
- const telegramItems=(tg?tg.items.concat(oldTg.filter(i=>!tg.seen.has(i.id)&&Number(String(i.id).slice(3))<tg.oldest)):oldTg).filter(i=>live(i,now))
+ const rawTg=(tg?tg.items.concat(oldTg.filter(i=>!tg.seen.has(i.id)&&Number(String(i.id).slice(3))<tg.oldest)):oldTg).filter(i=>live(i,now))
+ const telegramItems=rawTg.filter(i=>i.kind!=='announcement').concat(rawTg.filter(i=>i.kind==='announcement').sort((a,b)=>b.published-a.published).slice(0,MAX_NEWS))
  const items=now-vkAt<FRESH?vkItems.slice():[]
- if(now-telegramAt<FRESH)for(const item of telegramItems)if(!items.some(x=>duplicate(x,item)))items.push(item)
+ if(now-telegramAt<FRESH)for(const item of telegramItems)if(!items.some(x=>duplicate(x,item)||item.kind==='announcement'&&x.pics?.some(p=>item.pics.includes(p))))items.push(item)
  return {vkItems,telegramItems,vkWallAt:vkAt,telegramAt,wallAt:Math.max(vkAt,telegramAt),items}
 }
-module.exports={parseTelegramPost,extractRows,imageUrl,collectTelegram,mergeSources,duplicate}
+module.exports={parseTelegramPost,parseAnnouncement,extractRows,imageUrl,collectTelegram,mergeSources,duplicate}
